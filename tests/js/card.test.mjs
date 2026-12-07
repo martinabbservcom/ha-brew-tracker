@@ -66,7 +66,7 @@ test("Summary shows a saved beer that is not brewing as Not brewing", () => {
   s["sensor.bluey"] = { state: "Empty", attributes: { pinter: "Bluey", pinter_id: "a1" } };
   const w = makeCard(s);
   w.card.setConfig({ tab: "summary" });
-  assert.match(w.text(), /London Pride 4\.7% Not brewing/);
+  assert.match(w.text(), /London Pride4\.7%Not brewing/);
 });
 
 test("the Brewing tab shows each brewing Pinter and what to do", () => {
