@@ -1,13 +1,13 @@
 /* Brew Tracker for Pinter - dashboard card (installs itself with the integration; no other cards needed).
  *
  *   type: custom:brew-tracker-card
- *   tab: brewing        # optional: brewing (default), start, pinters or beers
+ *   tab: summary        # optional: summary (default), brewing, start, pinters or beers
  *
- * Tabs: Brewing (what is in each Pinter and when to move it on), Start brew, Pinters (add and remove), Beers (the inventory).
+ * Tabs: Summary (every beer and where it is up to), Brewing (what is in each Pinter and when to move it on), Start brew, Pinters (add and remove), Beers (the inventory).
  * Unofficial: not made by or affiliated with Pinter.
  */
 const DOMAIN = "brew_tracker";
-const TABS = [["brewing", "Brewing"], ["start", "Start brew"], ["pinters", "Pinters"], ["beers", "Beers"]];
+const TABS = [["summary", "Summary"], ["brewing", "Brewing"], ["start", "Start brew"], ["pinters", "Pinters"], ["beers", "Beers"]];
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -57,7 +57,7 @@ class BrewTrackerCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._tab = "brewing";
+    this._tab = "summary";
     this._f = { start: {}, beer: {}, newPinter: "" };
     this._msg = null;
     this._sig = null;
@@ -69,7 +69,7 @@ class BrewTrackerCard extends HTMLElement {
     this._render();
   }
 
-  static getStubConfig() { return { tab: "brewing" }; }
+  static getStubConfig() { return { tab: "summary" }; }
   getCardSize() { return 8; }
 
   set hass(hass) {
@@ -121,11 +121,37 @@ class BrewTrackerCard extends HTMLElement {
     if (!this.shadowRoot) return;
     const d = this._data || { pinters: [], beers: [], empty: [], fridge: null };
     const nav = TABS.map(([k, t]) => `<button data-tab="${k}" class="${this._tab === k ? "on" : ""}">${t}</button>`).join("");
-    const body = { brewing: this._brewing, start: this._start, pinters: this._pinters, beers: this._beers }[this._tab].call(this, d);
+    const body = { summary: this._summary, brewing: this._brewing, start: this._start, pinters: this._pinters, beers: this._beers }[this._tab].call(this, d);
     const msg = this._msg ? `<div class="msg ${this._msg.bad ? "bad" : ""}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><nav>${nav}</nav>${body}${msg}
       <div class="unofficial">Brew Tracker for Pinter. Unofficial: not made by or affiliated with Pinter. A project by <a href="https://abbserv.com" target="_blank" rel="noopener">abbserv.com</a>.</div></ha-card>`;
     this._wire();
+  }
+
+  _summary(d) {
+    if (!d.beers.length && !d.pinters.length) return `<div class="empty">No beers yet. Add one in the Beers tab.</div>`;
+    const brewing = (name) => d.pinters.filter((p) => p.state !== "Empty" && p.beer === name);
+    const status = (p) => {
+      if (p.state === "Ready to drink") return `<b>Ready to drink</b> in ${esc(p.pinter)} since ${fmt(p.started)}`;
+      let due;
+      if (p.days_left < 0) due = `<span class="over">overdue: move on to ${esc(p.next_step)}</span>`;
+      else if (p.days_left === 0) due = `<span class="over">move on to ${esc(p.next_step)} today</span>`;
+      else due = `move on to ${esc(p.next_step)} ${p.due ? fmt(p.due) : esc(p.due_text)} (${p.days_left} day${p.days_left === 1 ? "" : "s"})`;
+      return `<b>${esc(p.state)}</b> in ${esc(p.pinter)}, day ${p.day} of ${p.step_days}: ${due}`;
+    };
+    const rows = d.beers.map((b) => {
+      const ps = brewing(b.name);
+      const st = ps.length ? ps.map(status).join("<br>") : `<span class="sub">Not brewing</span>`;
+      const ready = ps.length ? ps.map((p) => p.state === "Ready to drink" ? "Now" : fmt(p.ready_on)).join("<br>") : "-";
+      return `<tr><td>${esc(b.name)}</td><td>${b.abv > 0 ? esc(b.abv) + "%" : "-"}</td><td>${st}</td><td>${ready}</td></tr>`;
+    }).join("");
+    // Anything brewing under a name that is not in the inventory (e.g. the beer was deleted since) still gets listed.
+    const known = new Set(d.beers.map((b) => b.name));
+    const extra = d.pinters.filter((p) => p.state !== "Empty" && !known.has(p.beer)).map((p) =>
+      `<tr><td>${esc(p.beer)}</td><td>${p.abv > 0 ? esc(p.abv) + "%" : "-"}</td><td>${status(p)}</td><td>${p.state === "Ready to drink" ? "Now" : fmt(p.ready_on)}</td></tr>`).join("");
+    const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
+    const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";
+    return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Ready to drink</th></tr>${rows}${extra}</table>${empties}`;
   }
 
   _brewing(d) {

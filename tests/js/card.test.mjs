@@ -26,7 +26,7 @@ function makeCard(states) {
   };
   const card = window.document.createElement("brew-tracker-card");
   window.document.body.appendChild(card);
-  card.setConfig({});
+  card.setConfig({ tab: "brewing" });
   card.hass = hass;
   return { card, calls, window, hass, text: () => card.shadowRoot.textContent.replace(/\s+/g, " ") };
 }
@@ -49,6 +49,24 @@ const states = () => ({
     { name: "London Pride", abv: 4.7, brew_min: 5, brew_rec: 7, cond_min: 3, cond_rec: 5, crash: 3, hopper: false },
     { name: "Elvis Juice", abv: 6.5, brew_min: 7, brew_rec: 9, cond_min: 3, cond_rec: 5, crash: 3, hopper: true } ] } },
   "sensor.brew_tracker_cold_crash_fridge": { state: "Free", attributes: { capacity: 1, conflicts: [], handovers: [], conditioning_in_fridge: false } },
+});
+
+test("Summary tab is the default and lists every beer with its status", () => {
+  const w = makeCard(states());
+  w.card.setConfig({ tab: "summary" });
+  const t = w.text();
+  assert.match(t, /London Pride.*Brewing in Bluey, day 1 of 10.*Cold Crashing.*Thu 03 Dec/);
+  assert.match(t, /Elvis Juice.*Brewing in The Black One/);
+  assert.match(t, /Empty Pinters: Red One/);
+  assert.ok(w.card.shadowRoot.querySelector("nav button").textContent === "Summary");
+});
+
+test("Summary shows a saved beer that is not brewing as Not brewing", () => {
+  const s = states();
+  s["sensor.bluey"] = { state: "Empty", attributes: { pinter: "Bluey", pinter_id: "a1" } };
+  const w = makeCard(s);
+  w.card.setConfig({ tab: "summary" });
+  assert.match(w.text(), /London Pride 4\.7% Not brewing/);
 });
 
 test("the Brewing tab shows each brewing Pinter and what to do", () => {
