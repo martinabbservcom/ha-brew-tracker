@@ -185,3 +185,54 @@ test("Beers tab: edit loads a beer into the form, and Save sends every field", a
   assert.deepEqual(plain(calls.at(-1)), { type: "call_service", domain: "brew_tracker", service: "save_beer",
     service_data: { name: "Elvis Juice", abv: 6.5, brew_min: 7, brew_rec: 9, cond_min: 3, cond_rec: 5, crash: 3, hopper: true } });
 });
+
+// ---- ordering and highlighting -----------------------------------------------------------------
+function brewing(name, pinter, o = {}) {
+  return { state: "Brewing", attributes: { pinter, pinter_id: pinter, beer: name, abv: 4, step_days: 10, day: 3, days_left: 5, due_text: "x",
+    next_step: "Cold Crashing", started: "2026-12-01T10:00:00+00:00", ready_on: "2026-12-20", plan: [], can_go_back: false, ...o } };
+}
+function world(pinters, beerNames) {
+  const s = { "sensor.brew_tracker_beer_inventory": { state: "x", attributes: { empty_pinters: [], beers: beerNames.map((name) => ({ name, abv: 4, crash: 3 })) } } };
+  pinters.forEach((p, i) => { s["sensor.p" + i] = p; });
+  return s;
+}
+const order = (w, sel) => [...w.card.shadowRoot.querySelectorAll(sel)].map((e) => e.textContent.trim().split(/\s|:/)[0]);
+
+test("Summary order: ready first, then overdue, then soonest move-on, ties by ready date, not brewing last", () => {
+  const s = world([
+    brewing("Later", "P1", { days_left: 6, ready_on: "2026-12-25" }),
+    brewing("TieLate", "P2", { days_left: 3, ready_on: "2026-12-28" }),
+    brewing("TieEarly", "P3", { days_left: 3, ready_on: "2026-12-22" }),
+    brewing("Overdue", "P4", { days_left: -2 }),
+    { state: "Ready to drink", attributes: { pinter: "P5", pinter_id: "P5", beer: "Done", abv: 4, started: "2026-12-04T10:00:00+00:00", ready_on: "2026-12-04" } },
+  ], ["Later", "TieLate", "TieEarly", "Overdue", "Done", "Idle"]);
+  const w = makeCard(s);
+  w.card.setConfig({ tab: "summary" });
+  assert.deepEqual(order(w, "tr:not(:first-child) td:first-child"), ["Done", "Overdue", "TieEarly", "TieLate", "Later", "Idle"]);
+});
+
+test("Brewing order matches: ready, overdue, then soonest", () => {
+  const w = makeCard(world([
+    brewing("Soon", "P1", { days_left: 1 }), brewing("Overdue", "P2", { days_left: -1 }),
+    { state: "Ready to drink", attributes: { pinter: "P3", pinter_id: "P3", beer: "Done", abv: 4, started: "2026-12-04T10:00:00+00:00" } },
+  ], ["Soon", "Overdue", "Done"]));
+  assert.deepEqual(order(w, ".pinter h3"), ["P3", "P2", "P1"]);
+});
+
+test("overdue is highlighted red and ready to drink green, on both tabs", () => {
+  const s = world([brewing("Overdue", "P1", { days_left: -1 }), brewing("Fine", "P2"),
+    { state: "Ready to drink", attributes: { pinter: "P3", pinter_id: "P3", beer: "Done", abv: 4, started: "2026-12-04T10:00:00+00:00" } }], ["Overdue", "Fine", "Done"]);
+  const w = makeCard(s);
+  const cls = (sel) => [...w.card.shadowRoot.querySelectorAll(sel)].map((e) => e.className.trim());
+  assert.deepEqual(cls(".pinter").sort(), ["pinter", "pinter overdue", "pinter ready"]);
+  w.card.setConfig({ tab: "summary" });
+  assert.deepEqual(cls("tr").slice(1).sort(), ["", "overdue", "ready"]);
+});
+
+test("Summary has a Move on column and lists a brew whose beer is not in the inventory", () => {
+  const w = makeCard(world([brewing("Ghost", "P1", { days_left: 0 })], []));
+  w.card.setConfig({ tab: "summary" });
+  const t = w.text();
+  assert.match(t, /Move on/);
+  assert.match(t, /Ghost.*Today/);
+});

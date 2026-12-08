@@ -14,6 +14,7 @@ const urgency = (p) => p.state === "Ready to drink" ? -100000 : typeof p.days_le
 const isOverdue = (p) => p.state !== "Ready to drink" && typeof p.days_left === "number" && p.days_left < 0;
 // Order by move-on date first, then by ready-to-drink date, then by Pinter name.
 const readyKey = (p) => p.state === "Ready to drink" ? String(p.started || "") : String(p.ready_on || "~");
+const isReady = (p) => p.state === "Ready to drink";
 const byUrgency = (x, y) => urgency(x) - urgency(y) || readyKey(x).localeCompare(readyKey(y)) || String(x.pinter).localeCompare(String(y.pinter));
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -40,6 +41,9 @@ const STYLE = `
   .pinter.overdue { border: 2px solid var(--error-color, #db4437); background: rgba(219, 68, 55, 0.12); }
   tr.overdue td { background: rgba(219, 68, 55, 0.15); }
   tr.overdue td:first-child { border-left: 4px solid var(--error-color, #db4437); padding-left: 6px; font-weight: 600; }
+  .pinter.ready { border: 2px solid var(--success-color, #43a047); background: rgba(67, 160, 71, 0.12); }
+  tr.ready td { background: rgba(67, 160, 71, 0.15); }
+  tr.ready td:first-child { border-left: 4px solid var(--success-color, #43a047); padding-left: 6px; font-weight: 600; }
   .warn { background: var(--error-color, #db4437); color: #fff; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
   .note { background: var(--secondary-background-color); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
   table { border-collapse: collapse; width: 100%; margin: 8px 0; }
@@ -140,7 +144,6 @@ class BrewTrackerCard extends HTMLElement {
 
   _summary(d) {
     if (!d.beers.length && !d.pinters.length) return `<div class="empty">No beers yet. Add one in the Beers tab.</div>`;
-    const brewing = (name) => d.pinters.filter((p) => p.state !== "Empty" && p.beer === name);
     const status = (p) => {
       if (p.state === "Ready to drink") return `<b>Ready to drink</b> in ${esc(p.pinter)} since ${fmt(p.started)}`;
       return `<b>${esc(p.state)}</b> in ${esc(p.pinter)}, day ${p.day} of ${p.step_days}: move on to ${esc(p.next_step)}`;
@@ -155,25 +158,26 @@ class BrewTrackerCard extends HTMLElement {
     const readyCell = (p) => p.state === "Ready to drink" ? "Now" : fmt(p.ready_on);
     const abvCell = (abv) => abv > 0 ? esc(abv) + "%" : "-";
     // Most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then beers not brewing (A-Z).
-    const items = d.beers.map((b) => ({ name: b.name, abv: b.abv, ps: brewing(b.name).sort(byUrgency) }));
+    const items = new Map(d.beers.map((b) => [b.name, { name: b.name, abv: b.abv, ps: [] }]));
     // Anything brewing under a name that is not in the inventory (e.g. the beer was deleted since) still gets listed.
-    const known = new Set(d.beers.map((b) => b.name));
-    d.pinters.filter((p) => p.state !== "Empty" && !known.has(p.beer)).forEach((p) => {
-      const it = items.find((i) => i.name === p.beer && !known.has(i.name));
-      if (it) it.ps.push(p); else items.push({ name: p.beer, abv: p.abv, ps: [p] });
+    d.pinters.filter((p) => p.state !== "Empty").forEach((p) => {
+      if (!items.has(p.beer)) items.set(p.beer, { name: p.beer, abv: p.abv, ps: [] });
+      items.get(p.beer).ps.push(p);
     });
-    items.forEach((i) => i.ps.sort(byUrgency));
-    items.sort((x, y) => (x.ps.length ? urgency(x.ps[0]) : Infinity) - (y.ps.length ? urgency(y.ps[0]) : Infinity) || (x.ps.length ? readyKey(x.ps[0]) : "").localeCompare(y.ps.length ? readyKey(y.ps[0]) : "") || x.name.localeCompare(y.name));
-    const rows = items.map((i) => {
+    const list = [...items.values()];
+    list.forEach((i) => i.ps.sort(byUrgency));
+    const first = (i) => i.ps[0];
+    list.sort((x, y) => (first(x) ? urgency(first(x)) : Infinity) - (first(y) ? urgency(first(y)) : Infinity)
+      || (first(x) ? readyKey(first(x)) : "").localeCompare(first(y) ? readyKey(first(y)) : "") || x.name.localeCompare(y.name));
+    const rows = list.map((i) => {
       const st = i.ps.length ? i.ps.map(status).join("<br>") : `<span class="sub">Not brewing</span>`;
       const move = i.ps.length ? i.ps.map(moveCell).join("<br>") : "-";
       const ready = i.ps.length ? i.ps.map(readyCell).join("<br>") : "-";
-      return `<tr class="${i.ps.some(isOverdue) ? "overdue" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
+      return `<tr class="${i.ps.some(isOverdue) ? "overdue" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
     }).join("");
-    const extra = "";
     const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
     const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";
-    return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Move on</th><th>Ready to drink</th></tr>${rows}${extra}</table>${empties}`;
+    return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Move on</th><th>Ready to drink</th></tr>${rows}</table>${empties}`;
   }
 
   _brewing(d) {
@@ -195,7 +199,7 @@ class BrewTrackerCard extends HTMLElement {
         p.plan.map((r) => `<tr class="${r.status === "now" ? "now" : ""}"><td>${esc(r.step)}${r.status === "now" ? " (now)" : r.status === "done" ? " (done)" : ""}</td>
           <td>${r.days}</td><td>${fmt(r.from)}</td><td>${fmt(r.to)}</td><td>${esc(r.note)}</td></tr>`).join("")}</table>
         Ready to drink: <b>${fmt(p.ready_on)}</b>` : "";
-      return `<div class="pinter ${isOverdue(p) ? "overdue" : ""}"><h3>${esc(p.pinter)}: ${esc(p.beer)}${abv}</h3><div class="sub">${line}</div>
+      return `<div class="pinter ${isOverdue(p) ? "overdue" : isReady(p) ? "ready" : ""}"><h3>${esc(p.pinter)}: ${esc(p.beer)}${abv}</h3><div class="sub">${line}</div>
         ${p.hopper_note ? `<div class="note">${esc(p.hopper_note)}</div>` : ""}${plan}
         <div class="row">
           ${p.can_go_back ? `<button class="act" data-act="back" data-pinter="${esc(p.pinter)}">Go back</button>` : ""}
