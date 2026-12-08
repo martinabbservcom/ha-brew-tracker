@@ -9,10 +9,12 @@
 const DOMAIN = "brew_tracker";
 const TABS = [["summary", "Summary"], ["brewing", "Brewing"], ["start", "Start brew"], ["pinters", "Pinters"], ["beers", "Beers"]];
 
-// Sort key for "what needs doing next": days until the next move-on (negative = overdue); finished beers go after all active ones.
-const urgency = (p) => (p.state === "Ready to drink" || typeof p.days_left !== "number") ? 100000 : p.days_left;
+// Sort key for "what needs doing next": days until the next move-on (negative = overdue); beers already ready to drink (waiting to be emptied) come first.
+const urgency = (p) => p.state === "Ready to drink" ? -100000 : typeof p.days_left !== "number" ? 100000 : p.days_left;
 const isOverdue = (p) => p.state !== "Ready to drink" && typeof p.days_left === "number" && p.days_left < 0;
-const byUrgency = (x, y) => urgency(x) - urgency(y) || String(x.pinter).localeCompare(String(y.pinter));
+// Order by move-on date first, then by ready-to-drink date, then by Pinter name.
+const readyKey = (p) => p.state === "Ready to drink" ? String(p.started || "") : String(p.ready_on || "~");
+const byUrgency = (x, y) => urgency(x) - urgency(y) || readyKey(x).localeCompare(readyKey(y)) || String(x.pinter).localeCompare(String(y.pinter));
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -141,15 +143,18 @@ class BrewTrackerCard extends HTMLElement {
     const brewing = (name) => d.pinters.filter((p) => p.state !== "Empty" && p.beer === name);
     const status = (p) => {
       if (p.state === "Ready to drink") return `<b>Ready to drink</b> in ${esc(p.pinter)} since ${fmt(p.started)}`;
-      let due;
-      if (p.days_left < 0) due = `<span class="over">overdue: move on to ${esc(p.next_step)}</span>`;
-      else if (p.days_left === 0) due = `<span class="over">move on to ${esc(p.next_step)} today</span>`;
-      else due = `move on to ${esc(p.next_step)} ${p.due ? fmt(p.due) : esc(p.due_text)} (${p.days_left} day${p.days_left === 1 ? "" : "s"})`;
-      return `<b>${esc(p.state)}</b> in ${esc(p.pinter)}, day ${p.day} of ${p.step_days}: ${due}`;
+      return `<b>${esc(p.state)}</b> in ${esc(p.pinter)}, day ${p.day} of ${p.step_days}: move on to ${esc(p.next_step)}`;
+    };
+    const moveCell = (p) => {
+      if (p.state === "Ready to drink" || typeof p.days_left !== "number") return "-";
+      const when = p.due ? fmt(p.due) : esc(p.due_text);
+      if (p.days_left < 0) return `<span class="over">Overdue (${when})</span>`;
+      if (p.days_left === 0) return `<span class="over">Today</span>`;
+      return `${when} (${p.days_left} day${p.days_left === 1 ? "" : "s"})`;
     };
     const readyCell = (p) => p.state === "Ready to drink" ? "Now" : fmt(p.ready_on);
     const abvCell = (abv) => abv > 0 ? esc(abv) + "%" : "-";
-    // Most urgent first: overdue/due soonest, then ready to drink, then beers not brewing (A-Z).
+    // Most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then beers not brewing (A-Z).
     const items = d.beers.map((b) => ({ name: b.name, abv: b.abv, ps: brewing(b.name).sort(byUrgency) }));
     // Anything brewing under a name that is not in the inventory (e.g. the beer was deleted since) still gets listed.
     const known = new Set(d.beers.map((b) => b.name));
@@ -158,16 +163,17 @@ class BrewTrackerCard extends HTMLElement {
       if (it) it.ps.push(p); else items.push({ name: p.beer, abv: p.abv, ps: [p] });
     });
     items.forEach((i) => i.ps.sort(byUrgency));
-    items.sort((x, y) => (x.ps.length ? urgency(x.ps[0]) : Infinity) - (y.ps.length ? urgency(y.ps[0]) : Infinity) || x.name.localeCompare(y.name));
+    items.sort((x, y) => (x.ps.length ? urgency(x.ps[0]) : Infinity) - (y.ps.length ? urgency(y.ps[0]) : Infinity) || (x.ps.length ? readyKey(x.ps[0]) : "").localeCompare(y.ps.length ? readyKey(y.ps[0]) : "") || x.name.localeCompare(y.name));
     const rows = items.map((i) => {
       const st = i.ps.length ? i.ps.map(status).join("<br>") : `<span class="sub">Not brewing</span>`;
+      const move = i.ps.length ? i.ps.map(moveCell).join("<br>") : "-";
       const ready = i.ps.length ? i.ps.map(readyCell).join("<br>") : "-";
-      return `<tr class="${i.ps.some(isOverdue) ? "overdue" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${ready}</td></tr>`;
+      return `<tr class="${i.ps.some(isOverdue) ? "overdue" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
     }).join("");
     const extra = "";
     const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
     const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";
-    return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Ready to drink</th></tr>${rows}${extra}</table>${empties}`;
+    return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Move on</th><th>Ready to drink</th></tr>${rows}${extra}</table>${empties}`;
   }
 
   _brewing(d) {
