@@ -3,7 +3,7 @@
  *   type: custom:brew-tracker-card
  *   tab: summary        # optional: summary (default), brewing, start, pinters or beers
  *
- * Tabs: Summary (every beer and where it is up to), Brewing (what is in each Pinter and when to move it on), Start brew, Pinters (add and remove), Beers (the inventory).
+ * Tabs: Summary (the beers brewing now and where each is up to), Brewing (what is in each Pinter and when to move it on), Start brew, Pinters (add and remove), Beers (the inventory).
  * Unofficial: not made by or affiliated with Pinter.
  */
 const DOMAIN = "brew_tracker";
@@ -146,7 +146,7 @@ class BrewTrackerCard extends HTMLElement {
   }
 
   _summary(d) {
-    if (!d.beers.length && !d.pinters.length) return `<div class="empty">No beers yet. Add one in the Beers tab.</div>`;
+    if (!d.pinters.some((p) => p.state !== "Empty")) return `<div class="empty">No beers are brewing right now. Start one from the Start brew tab.</div>`;
     const status = (p) => {
       if (p.state === "Ready to drink") return `<b>Ready to drink</b> in ${esc(p.pinter)} since ${fmt(p.started)}`;
       return `<b>${esc(p.state)}</b> in ${esc(p.pinter)}, day ${p.day} of ${p.step_days}: move on to ${esc(p.next_step)}`;
@@ -160,9 +160,9 @@ class BrewTrackerCard extends HTMLElement {
     };
     const readyCell = (p) => p.state === "Ready to drink" ? "Now" : fmt(p.ready_on);
     const abvCell = (abv) => abv > 0 ? esc(abv) + "%" : "-";
-    // Most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then beers not brewing (A-Z).
-    const items = new Map(d.beers.map((b) => [b.name, { name: b.name, abv: b.abv, ps: [] }]));
-    // Anything brewing under a name that is not in the inventory (e.g. the beer was deleted since) still gets listed.
+    // Most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then A-Z. Only beers that are brewing are listed; the inventory is on the Beers tab.
+    const items = new Map();
+    // A beer's name comes from what is in the Pinter, so one that is not in the inventory (e.g. deleted since) is still listed.
     d.pinters.filter((p) => p.state !== "Empty").forEach((p) => {
       if (!items.has(p.beer)) items.set(p.beer, { name: p.beer, abv: p.abv, ps: [] });
       items.get(p.beer).ps.push(p);
@@ -174,10 +174,10 @@ class BrewTrackerCard extends HTMLElement {
       || (first(x) ? readyKey(first(x)) : "").localeCompare(first(y) ? readyKey(first(y)) : "") || x.name.localeCompare(y.name));
     const rows = list.map((i) => {
       const line = (f) => i.ps.map((p) => `<span data-goto="${esc(p.pinter)}">${f(p)}</span>`).join("<br>");
-      const st = i.ps.length ? line(status) : `<span class="sub">Not brewing</span>`;
-      const move = i.ps.length ? line(moveCell) : "-";
-      const ready = i.ps.length ? line(readyCell) : "-";
-      return `<tr ${i.ps.length ? `data-goto="${esc(first(i).pinter)}" title="Show in Brewing" ` : ""}class="${i.ps.some(isDue) ? "due" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
+      const st = line(status);
+      const move = line(moveCell);
+      const ready = line(readyCell);
+      return `<tr data-goto="${esc(first(i).pinter)}" title="Show in Brewing" class="${i.ps.some(isDue) ? "due" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
     }).join("");
     const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
     const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";

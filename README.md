@@ -42,7 +42,7 @@ The card is added for you when the integration loads. Add it to any dashboard (E
 type: custom:brew-tracker-card
 ```
 
-It has five tabs: Summary (every beer, where it is up to, and the date to move it on), Brewing (what to do next for each Pinter, Moved it on, Go back), Start brew, Pinters (add, remove, empty)
+It has five tabs: Summary (the beers brewing now, where each is up to, and the date to move it on), Brewing (what to do next for each Pinter, Moved it on, Go back), Start brew, Pinters (add, remove, empty)
 and Beers (the inventory). To open it on a particular tab, add `tab: summary`, `tab: brewing`, `tab: start`, `tab: pinters` or `tab: beers`.
 
 Summary and Brewing are sorted so the next beer to deal with is at the top: beers that are ready to drink (waiting to be emptied) first, then by

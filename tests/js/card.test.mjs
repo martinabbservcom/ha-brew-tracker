@@ -61,12 +61,17 @@ test("Summary tab is the default and lists every beer with its status", () => {
   assert.ok(w.card.shadowRoot.querySelector("nav button").textContent === "Summary");
 });
 
-test("Summary shows a saved beer that is not brewing as Not brewing", () => {
+test("Summary lists only beers that are brewing: an emptied Pinter's beer is gone", () => {
   const s = states();
   s["sensor.bluey"] = { state: "Empty", attributes: { pinter: "Bluey", pinter_id: "a1" } };
   const w = makeCard(s);
   w.card.setConfig({ tab: "summary" });
-  assert.match(w.text(), /London Pride4\.7%Not brewing/);
+  assert.doesNotMatch(w.text(), /London Pride/);
+  assert.match(w.text(), /Elvis Juice/);
+  for (const k of Object.keys(s)) if (s[k].state !== "Empty" && s[k].attributes.pinter_id) s[k] = { state: "Empty", attributes: { pinter: s[k].attributes.pinter, pinter_id: s[k].attributes.pinter_id } };
+  const w2 = makeCard(s);
+  w2.card.setConfig({ tab: "summary" });
+  assert.match(w2.text(), /No beers are brewing right now/);
 });
 
 test("the Brewing tab shows each brewing Pinter and what to do", () => {
@@ -198,7 +203,7 @@ function world(pinters, beerNames) {
 }
 const order = (w, sel) => [...w.card.shadowRoot.querySelectorAll(sel)].map((e) => e.textContent.trim().split(/\s|:/)[0]);
 
-test("Summary order: ready first, then overdue, then soonest move-on, ties by ready date, not brewing last", () => {
+test("Summary order: ready first, then overdue, then soonest move-on, ties by ready date", () => {
   const s = world([
     brewing("Later", "P1", { days_left: 6, ready_on: "2026-12-25" }),
     brewing("TieLate", "P2", { days_left: 3, ready_on: "2026-12-28" }),
@@ -208,7 +213,7 @@ test("Summary order: ready first, then overdue, then soonest move-on, ties by re
   ], ["Later", "TieLate", "TieEarly", "Overdue", "Done", "Idle"]);
   const w = makeCard(s);
   w.card.setConfig({ tab: "summary" });
-  assert.deepEqual(order(w, "tr:not(:first-child) td:first-child"), ["Done", "Overdue", "TieEarly", "TieLate", "Later", "Idle"]);
+  assert.deepEqual(order(w, "tr:not(:first-child) td:first-child"), ["Done", "Overdue", "TieEarly", "TieLate", "Later"]);
 });
 
 test("Brewing order matches: ready, overdue, then soonest", () => {
