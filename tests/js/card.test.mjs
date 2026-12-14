@@ -219,14 +219,14 @@ test("Brewing order matches: ready, overdue, then soonest", () => {
   assert.deepEqual(order(w, ".pinter h3"), ["P3", "P2", "P1"]);
 });
 
-test("overdue is highlighted red and ready to drink green, on both tabs", () => {
+test("due today or overdue is highlighted amber and ready to drink green, on both tabs", () => {
   const s = world([brewing("Overdue", "P1", { days_left: -1 }), brewing("Fine", "P2"),
     { state: "Ready to drink", attributes: { pinter: "P3", pinter_id: "P3", beer: "Done", abv: 4, started: "2026-12-04T10:00:00+00:00" } }], ["Overdue", "Fine", "Done"]);
   const w = makeCard(s);
   const cls = (sel) => [...w.card.shadowRoot.querySelectorAll(sel)].map((e) => e.className.trim());
-  assert.deepEqual(cls(".pinter").sort(), ["pinter", "pinter overdue", "pinter ready"]);
+  assert.deepEqual(cls(".pinter").sort(), ["pinter", "pinter due", "pinter ready"]);
   w.card.setConfig({ tab: "summary" });
-  assert.deepEqual(cls("tr").slice(1).sort(), ["", "overdue", "ready"]);
+  assert.deepEqual(cls("tr").slice(1).sort(), ["", "due", "ready"]);
 });
 
 test("Summary has a Move on column and lists a brew whose beer is not in the inventory", () => {
@@ -235,4 +235,24 @@ test("Summary has a Move on column and lists a brew whose beer is not in the inv
   const t = w.text();
   assert.match(t, /Move on/);
   assert.match(t, /Ghost.*Today/);
+});
+
+test("tapping a brewing beer in Summary opens it in Brewing", () => {
+  const w = makeCard(world([brewing("Alpha", "P1", { days_left: 3 }), brewing("Beta", "P2", { days_left: 1 })], ["Alpha", "Beta", "Idle"]));
+  w.card.setConfig({ tab: "summary" });
+  const rows = [...w.card.shadowRoot.querySelectorAll("tr[data-goto]")];
+  assert.equal(rows.length, 2);
+  rows.find((r) => r.dataset.goto === "P1").click();
+  const sh = w.card.shadowRoot;
+  assert.ok(sh.querySelector(".pinter[data-p='P1']").classList.contains("focus"));
+  assert.ok(!sh.querySelector(".pinter[data-p='P2']").classList.contains("focus"));
+});
+
+test("same beer in two Pinters: tapping a Pinter's line opens that Pinter", () => {
+  const w = makeCard(world([brewing("Twin", "P1", { days_left: 1 }), brewing("Twin", "P2", { days_left: 4 })], ["Twin"]));
+  w.card.setConfig({ tab: "summary" });
+  const sh = w.card.shadowRoot;
+  [...sh.querySelectorAll("span[data-goto='P2']")][0].click();
+  assert.ok(sh.querySelector(".pinter[data-p='P2']").classList.contains("focus"));
+  assert.ok(!sh.querySelector(".pinter[data-p='P1']").classList.contains("focus"));
 });

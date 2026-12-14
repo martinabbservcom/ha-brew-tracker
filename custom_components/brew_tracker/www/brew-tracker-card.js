@@ -11,7 +11,8 @@ const TABS = [["summary", "Summary"], ["brewing", "Brewing"], ["start", "Start b
 
 // Sort key for "what needs doing next": days until the next move-on (negative = overdue); beers already ready to drink (waiting to be emptied) come first.
 const urgency = (p) => p.state === "Ready to drink" ? -100000 : typeof p.days_left !== "number" ? 100000 : p.days_left;
-const isOverdue = (p) => p.state !== "Ready to drink" && typeof p.days_left === "number" && p.days_left < 0;
+// Needs moving on now: due today or overdue (amber).
+const isDue = (p) => p.state !== "Ready to drink" && typeof p.days_left === "number" && p.days_left <= 0;
 // Order by move-on date first, then by ready-to-drink date, then by Pinter name.
 const readyKey = (p) => p.state === "Ready to drink" ? String(p.started || "") : String(p.ready_on || "~");
 const isReady = (p) => p.state === "Ready to drink";
@@ -38,9 +39,9 @@ const STYLE = `
   .pinter h3 { margin: 0 0 2px; font-size: 1.1em; font-weight: 500; }
   .sub { color: var(--secondary-text-color); white-space: pre-line; }
   .over { color: var(--error-color, #db4437); font-weight: 500; }
-  .pinter.overdue { border: 2px solid var(--error-color, #db4437); background: rgba(219, 68, 55, 0.12); }
-  tr.overdue td { background: rgba(219, 68, 55, 0.15); }
-  tr.overdue td:first-child { border-left: 4px solid var(--error-color, #db4437); padding-left: 6px; font-weight: 600; }
+  .pinter.due { border: 2px solid var(--warning-color, #ffa726); background: rgba(255, 167, 38, 0.15); }
+  tr.due td { background: rgba(255, 167, 38, 0.18); }
+  tr.due td:first-child { border-left: 4px solid var(--warning-color, #ffa726); padding-left: 6px; font-weight: 600; }
   .pinter.ready { border: 2px solid var(--success-color, #43a047); background: rgba(67, 160, 71, 0.12); }
   tr.ready td { background: rgba(67, 160, 71, 0.15); }
   tr.ready td:first-child { border-left: 4px solid var(--success-color, #43a047); padding-left: 6px; font-weight: 600; }
@@ -50,6 +51,8 @@ const STYLE = `
   th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--divider-color); vertical-align: top; }
   th { font-weight: 500; color: var(--secondary-text-color); }
   .now td { font-weight: 600; }
+  tr[data-goto], span[data-goto] { cursor: pointer; }
+  .pinter.focus { box-shadow: 0 0 0 3px var(--primary-color); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   label { display: flex; flex-direction: column; font-size: 0.85em; color: var(--secondary-text-color); gap: 2px; }
@@ -170,10 +173,11 @@ class BrewTrackerCard extends HTMLElement {
     list.sort((x, y) => (first(x) ? urgency(first(x)) : Infinity) - (first(y) ? urgency(first(y)) : Infinity)
       || (first(x) ? readyKey(first(x)) : "").localeCompare(first(y) ? readyKey(first(y)) : "") || x.name.localeCompare(y.name));
     const rows = list.map((i) => {
-      const st = i.ps.length ? i.ps.map(status).join("<br>") : `<span class="sub">Not brewing</span>`;
-      const move = i.ps.length ? i.ps.map(moveCell).join("<br>") : "-";
-      const ready = i.ps.length ? i.ps.map(readyCell).join("<br>") : "-";
-      return `<tr class="${i.ps.some(isOverdue) ? "overdue" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
+      const line = (f) => i.ps.map((p) => `<span data-goto="${esc(p.pinter)}">${f(p)}</span>`).join("<br>");
+      const st = i.ps.length ? line(status) : `<span class="sub">Not brewing</span>`;
+      const move = i.ps.length ? line(moveCell) : "-";
+      const ready = i.ps.length ? line(readyCell) : "-";
+      return `<tr ${i.ps.length ? `data-goto="${esc(first(i).pinter)}" title="Show in Brewing" ` : ""}class="${i.ps.some(isDue) ? "due" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
     }).join("");
     const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
     const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";
@@ -199,7 +203,7 @@ class BrewTrackerCard extends HTMLElement {
         p.plan.map((r) => `<tr class="${r.status === "now" ? "now" : ""}"><td>${esc(r.step)}${r.status === "now" ? " (now)" : r.status === "done" ? " (done)" : ""}</td>
           <td>${r.days}</td><td>${fmt(r.from)}</td><td>${fmt(r.to)}</td><td>${esc(r.note)}</td></tr>`).join("")}</table>
         Ready to drink: <b>${fmt(p.ready_on)}</b>` : "";
-      return `<div class="pinter ${isOverdue(p) ? "overdue" : isReady(p) ? "ready" : ""}"><h3>${esc(p.pinter)}: ${esc(p.beer)}${abv}</h3><div class="sub">${line}</div>
+      return `<div class="pinter ${isDue(p) ? "due" : isReady(p) ? "ready" : ""}" data-p="${esc(p.pinter)}"><h3>${esc(p.pinter)}: ${esc(p.beer)}${abv}</h3><div class="sub">${line}</div>
         ${p.hopper_note ? `<div class="note">${esc(p.hopper_note)}</div>` : ""}${plan}
         <div class="row">
           ${p.can_go_back ? `<button class="act" data-act="back" data-pinter="${esc(p.pinter)}">Go back</button>` : ""}
@@ -296,6 +300,16 @@ class BrewTrackerCard extends HTMLElement {
   _wire() {
     const root = this.shadowRoot;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._msg = null; this._render(); }));
+    root.querySelectorAll("tr[data-goto]").forEach((tr) => tr.addEventListener("click", (ev) => {
+      // A tap on one Pinter's line goes to that Pinter; a tap elsewhere in the row goes to the most urgent one.
+      const hit = ev.target.closest ? ev.target.closest("span[data-goto]") : null;
+      this._tab = "brewing"; this._msg = null; this._focus = (hit || tr).dataset.goto; this._render();
+    }));
+    if (this._focus) {
+      const el = [...root.querySelectorAll(".pinter[data-p]")].find((e) => e.dataset.p === this._focus);
+      this._focus = null;
+      if (el) { el.classList.add("focus"); if (el.scrollIntoView) el.scrollIntoView({ block: "center" }); }
+    }
     root.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("change", () => {
       const f = this._f.start, k = el.dataset.f;
       f[k] = el.type === "checkbox" ? el.checked : el.value;

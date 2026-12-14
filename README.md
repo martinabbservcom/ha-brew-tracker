@@ -46,7 +46,7 @@ It has five tabs: Summary (every beer, where it is up to, and the date to move i
 and Beers (the inventory). To open it on a particular tab, add `tab: summary`, `tab: brewing`, `tab: start`, `tab: pinters` or `tab: beers`.
 
 Summary and Brewing are sorted so the next beer to deal with is at the top: beers that are ready to drink (waiting to be emptied) first, then by
-move-on date (overdue first), then by ready-to-drink date. Overdue beers are highlighted red and ready-to-drink beers green.
+move-on date (overdue first), then by ready-to-drink date. Beers due today or overdue are highlighted amber and ready-to-drink beers green. Tap a brewing beer (or one Pinter's line) in Summary to jump to it in Brewing.
 If the card shows "custom element doesn't exist" after installing, refresh the browser page once.
 
 ## Support the project
