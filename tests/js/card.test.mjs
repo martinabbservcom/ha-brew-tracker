@@ -253,11 +253,16 @@ test("tapping a brewing beer in Summary opens it in Brewing", () => {
   assert.ok(!sh.querySelector(".pinter[data-p='P2']").classList.contains("focus"));
 });
 
-test("same beer in two Pinters: tapping a Pinter's line opens that Pinter", () => {
-  const w = makeCard(world([brewing("Twin", "P1", { days_left: 1 }), brewing("Twin", "P2", { days_left: 4 })], ["Twin"]));
+test("same beer in two Pinters: one row per Pinter, each coloured on its own, tapping opens that Pinter", () => {
+  const w = makeCard(world([
+    brewing("Twin", "P1", { days_left: 4 }),
+    { state: "Ready to drink", attributes: { pinter: "P2", pinter_id: "P2", beer: "Twin", abv: 4, started: "2026-12-04T10:00:00+00:00" } },
+  ], ["Twin"]));
   w.card.setConfig({ tab: "summary" });
   const sh = w.card.shadowRoot;
-  [...sh.querySelectorAll("span[data-goto='P2']")][0].click();
+  const rows = [...sh.querySelectorAll("tr[data-goto]")];
+  assert.deepEqual(rows.map((r) => [r.dataset.goto, r.className.trim()]), [["P2", "ready"], ["P1", ""]]);
+  rows.find((r) => r.dataset.goto === "P2").click();
   assert.ok(sh.querySelector(".pinter[data-p='P2']").classList.contains("focus"));
   assert.ok(!sh.querySelector(".pinter[data-p='P1']").classList.contains("focus"));
 });

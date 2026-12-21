@@ -160,25 +160,11 @@ class BrewTrackerCard extends HTMLElement {
     };
     const readyCell = (p) => p.state === "Ready to drink" ? "Now" : fmt(p.ready_on);
     const abvCell = (abv) => abv > 0 ? esc(abv) + "%" : "-";
-    // Most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then A-Z. Only beers that are brewing are listed; the inventory is on the Beers tab.
-    const items = new Map();
+    // One row per Pinter, most urgent first: ready to drink (waiting to be emptied), then overdue / due soonest, then A-Z. Only Pinters that are brewing are listed; the inventory is on the Beers tab.
     // A beer's name comes from what is in the Pinter, so one that is not in the inventory (e.g. deleted since) is still listed.
-    d.pinters.filter((p) => p.state !== "Empty").forEach((p) => {
-      if (!items.has(p.beer)) items.set(p.beer, { name: p.beer, abv: p.abv, ps: [] });
-      items.get(p.beer).ps.push(p);
-    });
-    const list = [...items.values()];
-    list.forEach((i) => i.ps.sort(byUrgency));
-    const first = (i) => i.ps[0];
-    list.sort((x, y) => (first(x) ? urgency(first(x)) : Infinity) - (first(y) ? urgency(first(y)) : Infinity)
-      || (first(x) ? readyKey(first(x)) : "").localeCompare(first(y) ? readyKey(first(y)) : "") || x.name.localeCompare(y.name));
-    const rows = list.map((i) => {
-      const line = (f) => i.ps.map((p) => `<span data-goto="${esc(p.pinter)}">${f(p)}</span>`).join("<br>");
-      const st = line(status);
-      const move = line(moveCell);
-      const ready = line(readyCell);
-      return `<tr data-goto="${esc(first(i).pinter)}" title="Show in Brewing" class="${i.ps.some(isDue) ? "due" : i.ps.some(isReady) ? "ready" : ""}"><td>${esc(i.name)}</td><td>${abvCell(i.abv)}</td><td>${st}</td><td>${move}</td><td>${ready}</td></tr>`;
-    }).join("");
+    const rows = d.pinters.filter((p) => p.state !== "Empty").sort((x, y) => byUrgency(x, y) || String(x.beer).localeCompare(String(y.beer))).map((p) =>
+      `<tr data-goto="${esc(p.pinter)}" title="Show in Brewing" class="${isDue(p) ? "due" : isReady(p) ? "ready" : ""}"><td>${esc(p.beer)}</td><td>${abvCell(p.abv)}</td><td>${status(p)}</td><td>${moveCell(p)}</td><td>${readyCell(p)}</td></tr>`
+    ).join("");
     const empties = d.empty.length ? `<div class="sub">Empty Pinters: ${d.empty.map(esc).join(", ")}</div>` : "";
     const warn = d.fridge && d.fridge.state === "Clash" ? `<div class="warn"><b>Cold crash fridge clash.</b> ${esc((d.fridge.conflicts || []).join(" "))}</div>` : "";
     return `${warn}<table><tr><th>Beer</th><th>ABV</th><th>Status</th><th>Move on</th><th>Ready to drink</th></tr>${rows}</table>${empties}`;
